@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="국보 맞추기">
+<meta name="theme-color" content="#141a33">
+<link rel="apple-touch-icon" href="images/icon.png">
+<title>국보 맞추기 - 슬라이드 퍼즐</title>
+<link rel="stylesheet" href="../common/base.css">
+</head>
+<body>
+  <a class="home-link" href="../">← 대문</a>
+  <h1>국보 맞추기</h1>
+  <fieldset id="pictures" class="panel" aria-label="그림"></fieldset>
+  <div class="bar panel">
+    <fieldset id="levels" aria-label="난이도">
+      <label class="choice"><input type="radio" name="size" value="3"><span class="level">쉬움 3×3</span></label>
+      <label class="choice"><input type="radio" name="size" value="4" checked><span class="level">보통 4×4</span></label>
+      <label class="choice"><input type="radio" name="size" value="5"><span class="level">어려움 5×5</span></label>
+    </fieldset>
+    <button id="restart" class="button">섞기</button>
+  </div>
+  <div class="hud panel">
+    <div><small>이동</small><b id="moves">0</b></div>
+    <div><small>시간(초)</small><b id="time">0</b></div>
+    <div><small>최고 기록</small><b id="best">-</b></div>
+  </div>
+  <div class="frame">
+    <div id="board"></div>
+    <div id="result" role="status" hidden>
+      <strong>완성!</strong>
+      <div id="message"></div>
+      <div class="bar">
+        <button id="again" class="button">다시 하기</button>
+        <button id="next" class="button">다음 그림</button>
+        <button id="close" class="button">그림 보기</button>
+      </div>
+    </div>
+  </div>
+  <div id="info" class="panel"><div id="title"></div><div id="credit"></div></div>
+  <div class="bar">
+    <label class="toggle"><input type="checkbox" id="sound" checked> 소리</label>
+    <label class="toggle" id="numberOption"><input type="checkbox" id="numbers" checked> 번호 표시</label>
+  </div>
+  <div class="hint">타일을 클릭/터치하거나, 방향키 또는 스와이프로 움직이세요.</div>
+
+<script src="theme.js"></script>
+<script src="../common/puzzle.js"></script>
+</body>
+</html>
