@@ -20,7 +20,7 @@
   button:hover, select:hover { background: #4a5278; }
   .stats { font-variant-numeric: tabular-nums; }
   #board {
-    position: relative; width: min(92vw, 70vh, 440px); aspect-ratio: 1;
+    position: relative; width: min(92vw, 60vh, 440px); flex-shrink: 0; aspect-ratio: 1;
     background: #2b3048; border-radius: 12px; touch-action: none; user-select: none;
     container-type: inline-size;
   }
@@ -36,6 +36,26 @@
     font-size: calc(40cqw / var(--n));
   }
   .tile.home span { background: #2fa37c; }
+  .tile small { display: none; }
+  .picture .tile { padding: 1px; }
+  .picture .tile span {
+    position: relative; border-radius: 4px; font-size: 0;
+    background-image: var(--image); background-size: calc(var(--n) * 100%);
+  }
+  .picture .tile small {
+    position: absolute; top: 4px; left: 4px; min-width: 1.6em; padding: 0 4px; border-radius: 6px;
+    background: rgba(0,0,0,.65); color: #fff; font-size: .8rem; font-weight: 700;
+  }
+  .picture.numbers .tile small { display: block; }
+  .picture.numbers .tile.home small { background: #1c7d5c; }
+  #board.done { background: var(--image) center / cover; }
+  #board.done .tile { visibility: hidden; }
+  #info { display: flex; gap: 12px; align-items: center; max-width: 440px; }
+  #info[hidden] { display: none; }
+  #preview { width: 96px; height: 96px; border-radius: 8px; }
+  #title { font-weight: 700; }
+  #credit { font-size: .75rem; opacity: .65; }
+  #credit a { color: inherit; }
   #message { min-height: 1.5em; font-weight: 700; color: #ffd166; text-align: center; }
   .hint { font-size: .85rem; opacity: .65; text-align: center; }
 </style>
@@ -43,17 +63,23 @@
 <body>
   <h1>슬라이드 퍼즐</h1>
   <div class="bar">
+    <select id="picture" aria-label="그림"></select>
     <select id="size" aria-label="판 크기">
       <option value="3">3 × 3</option>
       <option value="4" selected>4 × 4</option>
       <option value="5">5 × 5</option>
     </select>
     <button id="restart">새 게임</button>
+    <label id="numberOption"><input type="checkbox" id="numbers" checked> 번호 표시</label>
   </div>
   <div class="bar stats">
     <span>이동 <b id="moves">0</b></span>
     <span>시간 <b id="time">0</b>초</span>
     <span>최고 기록 <b id="best">-</b></span>
+  </div>
+  <div id="info">
+    <img id="preview" alt="">
+    <div><div id="title"></div><div id="credit"></div></div>
   </div>
   <div id="board"></div>
   <div id="message" aria-live="polite"></div>
@@ -62,6 +88,34 @@
 <script>
 const $ = id => document.getElementById(id);
 const board = $('board');
+const PICTURES = [
+  {"file":"sungnyemun","name":"숭례문","artist":"Vichycombo","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0","source":"https://commons.wikimedia.org/wiki/File:%EC%84%9C%EC%9A%B8_%EC%88%AD%EB%A1%80%EB%AC%B8_%EC%B8%A1%EB%A9%B4_%EC%A0%84%EA%B2%BD_(2015%EB%85%84).jpg"},
+  {"file":"geunjeongjeon","name":"경복궁 근정전","artist":"Basile Morin","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0","source":"https://commons.wikimedia.org/wiki/File:Front_view_of_the_Imperial_Throne_Hall_Geunjeongjeon_at_Gyeongbokgung_Palace_with_blue_sky_in_Seoul.jpg"},
+  {"file":"dabotap","name":"불국사 다보탑","artist":"Asadal","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0","source":"https://commons.wikimedia.org/wiki/File:%EA%B2%BD%EC%A3%BC_%EB%B6%88%EA%B5%AD%EC%82%AC_%EB%8B%A4%EB%B3%B4%ED%83%91.jpg"},
+  {"file":"cheomseongdae","name":"첨성대","artist":"Zsinj","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0","source":"https://commons.wikimedia.org/wiki/File:Cheomseongdae-1.jpg"},
+  {"file":"seokguram","name":"석굴암","artist":"한석홍","license":"공공누리 제1유형","licenseUrl":"http://www.kogl.or.kr/info/licenseType1.do","source":"https://commons.wikimedia.org/wiki/File:Front_view_of_Seokguram_from_front_chamber.jpg"},
+  {"file":"hyangno","name":"백제 금동대향로","artist":"국립중앙박물관","license":"공공누리 제1유형","licenseUrl":"http://www.kogl.or.kr/info/licenseType1.do","source":"https://commons.wikimedia.org/wiki/File:%EB%B0%B1%EC%A0%9C_%EA%B8%88%EB%8F%99%EB%8C%80%ED%96%A5%EB%A1%9C.jpg"},
+  {"file":"hunminjeongeum","name":"훈민정음 해례본","artist":"","license":"퍼블릭 도메인","licenseUrl":"","source":"https://commons.wikimedia.org/wiki/File:Hunminjeongum.jpg"},
+  {"file":"inwangjesaekdo","name":"인왕제색도","artist":"정선","license":"퍼블릭 도메인","licenseUrl":"","source":"https://commons.wikimedia.org/wiki/File:Inwangjesaekdo.jpg"}
+];
+PICTURES.forEach((p, i) => $('picture').add(new Option(p.name, i)));
+$('picture').add(new Option('숫자만', -1));
+
+function showPicture() {
+  const p = PICTURES[$('picture').value];
+  board.classList.toggle('picture', !!p);
+  $('info').hidden = !p;
+  $('numberOption').hidden = !p;
+  if (!p) return;
+  const url = `images/${p.file}.jpg`;
+  board.style.setProperty('--image', `url("${url}")`);
+  $('preview').src = url;
+  $('preview').alt = p.name + ' 완성 그림';
+  $('title').textContent = p.name;
+  const license = p.licenseUrl ? `<a href="${p.licenseUrl}" target="_blank" rel="noopener">${p.license}</a>` : p.license;
+  $('credit').innerHTML = `<a href="${p.source}" target="_blank" rel="noopener">원본</a>` +
+    `${p.artist ? ' · ' + p.artist : ''} · ${license} · 정사각형으로 편집`;
+}
 let n, cells, tiles, moves, startedAt, timer, solved;
 
 // cells[위치] = 타일 번호, 0은 빈칸
@@ -105,11 +159,17 @@ function newGame() {
   moves = 0; startedAt = 0; solved = false;
   board.style.setProperty('--n', n);
   board.innerHTML = '';
+  board.classList.remove('done');
+  board.classList.toggle('numbers', $('numbers').checked);
+  showPicture();
   tiles = [];
   for (let v = 1; v < n * n; v++) {
     const tile = document.createElement('button');
     tile.className = 'tile';
-    tile.innerHTML = `<span>${v}</span>`;
+    tile.innerHTML = `<span>${v}<small>${v}</small></span>`;
+    // 이 타일이 완성 그림에서 차지하는 부분
+    tile.firstChild.style.backgroundPosition =
+      `${(v - 1) % n / (n - 1) * 100}% ${Math.floor((v - 1) / n) / (n - 1) * 100}%`;
     tile.dataset.value = v;
     board.appendChild(tile);
     tiles[v] = tile;
@@ -154,6 +214,7 @@ function slide(index) {
 
 function finish() {
   solved = true;
+  if (board.classList.contains('picture')) board.classList.add('done');
   clearInterval(timer);
   const record = { moves, time: elapsed() };
   $('time').textContent = record.time;
@@ -176,7 +237,7 @@ function move(direction) {
 }
 
 document.addEventListener('keydown', e => {
-  if (e.target === $('size') || !e.key.startsWith('Arrow')) return;
+  if (e.target.tagName === 'SELECT' || !e.key.startsWith('Arrow')) return;
   e.preventDefault();
   move(e.key.slice(5).toLowerCase());
 });
@@ -205,7 +266,9 @@ board.addEventListener('click', e => {
 });
 
 $('restart').addEventListener('click', newGame);
-$('size').addEventListener('change', e => { e.target.blur(); newGame(); });
+for (const id of ['size', 'picture'])
+  $(id).addEventListener('change', e => { e.target.blur(); newGame(); });
+$('numbers').addEventListener('change', e => { board.classList.toggle('numbers', e.target.checked); e.target.blur(); });
 newGame();
 </script>
 </body>
