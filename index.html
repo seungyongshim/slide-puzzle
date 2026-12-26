@@ -48,14 +48,21 @@
   }
   .picture.numbers .tile small { display: block; }
   .picture.numbers .tile.home small { background: #1c7d5c; }
-  #board.done { background: var(--image) center / cover; }
-  #board.done .tile { visibility: hidden; }
+  .picture#board.done { background: var(--image) center / cover; }
+  .picture#board.done .tile { visibility: hidden; }
   #info { display: flex; gap: 12px; align-items: center; max-width: 440px; }
   #info[hidden] { display: none; }
   #preview { width: 96px; height: 96px; border-radius: 8px; }
   #title { font-weight: 700; }
   #credit { font-size: .75rem; opacity: .65; }
   #credit a { color: inherit; }
+  #board.done { animation: celebrate .9s ease; }
+  @keyframes celebrate {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 #ffd166; }
+    35% { transform: scale(1.04); box-shadow: 0 0 40px 12px #ffd166; }
+    100% { transform: scale(1); box-shadow: 0 0 18px 4px rgba(255,209,102,.45); }
+  }
+  .confetti { position: fixed; top: -16px; width: 9px; height: 14px; pointer-events: none; z-index: 10; }
   #message { min-height: 1.5em; font-weight: 700; color: #ffd166; text-align: center; }
   .hint { font-size: .85rem; opacity: .65; text-align: center; }
 </style>
@@ -70,6 +77,7 @@
       <option value="5">5 × 5</option>
     </select>
     <button id="restart">새 게임</button>
+    <label><input type="checkbox" id="sound" checked> 소리</label>
     <label id="numberOption"><input type="checkbox" id="numbers" checked> 번호 표시</label>
   </div>
   <div class="bar stats">
@@ -116,6 +124,61 @@ function showPicture() {
   $('credit').innerHTML = `<a href="${p.source}" target="_blank" rel="noopener">원본</a>` +
     `${p.artist ? ' · ' + p.artist : ''} · ${license} · 정사각형으로 편집`;
 }
+// 소리는 파일 없이 Web Audio로 만든다. 브라우저 정책상 첫 조작 때 켜진다
+let audio;
+function tone(freq, { at = 0, length = .12, type = 'sine', volume = .15, to = freq } = {}) {
+  const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!$('sound').checked || !Context) return;
+  audio ??= new Context();
+  if (audio.state === 'suspended') audio.resume();
+  const start = audio.currentTime + at;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  osc.frequency.exponentialRampToValueAtTime(to, start + length);
+  gain.gain.setValueAtTime(volume, start);
+  gain.gain.exponentialRampToValueAtTime(.001, start + length);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(start);
+  osc.stop(start + length);
+}
+const sounds = {
+  slide: () => tone(320, { to: 140, length: .09, type: 'triangle', volume: .25 }),
+  home: () => { tone(880, { at: .08 }); tone(1320, { at: .14, length: .18 }); },
+  blocked: () => tone(110, { length: .12, type: 'square', volume: .06 }),
+  shuffle: () => { for (let i = 0; i < 6; i++) tone(250 + i * 60, { at: i * .04, length: .05, type: 'triangle' }); },
+  win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) =>
+    tone(f, { at: .15 + i * .13, length: i === 5 ? .6 : .18, type: 'triangle', volume: .22 })),
+};
+
+const calm = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+function animate(element, frames, options) {
+  if (!calm()) element?.animate?.(frames, options);
+}
+const pop = tile => animate(tile.firstChild,
+  [{ filter: 'brightness(1)', scale: 1 }, { filter: 'brightness(1.7)', scale: 1.1 }, { filter: 'brightness(1)', scale: 1 }],
+  { duration: 320, delay: 80, easing: 'ease-out' });
+const shake = tile => animate(tile.firstChild,
+  [0, -6, 6, -4, 4, 0].map(x => ({ translate: x + 'px' })), { duration: 250 });
+
+function confetti() {
+  if (calm() || !document.body) return;
+  const colors = ['#ffd166', '#ef476f', '#06d6a0', '#5b7cfa', '#fff'];
+  for (let i = 0; i < 120; i++) {
+    const piece = document.createElement('i');
+    piece.className = 'confetti';
+    piece.style.left = Math.random() * 100 + 'vw';
+    piece.style.background = colors[i % colors.length];
+    document.body.appendChild(piece);
+    piece.animate([
+      { transform: 'translate(0, 0) rotate(0)' },
+      { transform: `translate(${Math.random() * 160 - 80}px, 110vh) rotate(${Math.random() * 1080}deg)` },
+    ], { duration: 1800 + Math.random() * 1600, delay: Math.random() * 500, easing: 'ease-in', fill: 'backwards' })
+      .onfinish = () => piece.remove();
+  }
+}
+
+let doneTimer;
 let n, cells, tiles, moves, startedAt, timer, solved;
 
 // cells[위치] = 타일 번호, 0은 빈칸
@@ -156,6 +219,8 @@ function newGame() {
   cells = Array.from({ length: n * n }, (_, i) => (i + 1) % (n * n));
   shuffle();
   clearInterval(timer);
+  clearTimeout(doneTimer);
+  document.querySelectorAll?.('.confetti').forEach(c => c.remove());
   moves = 0; startedAt = 0; solved = false;
   board.style.setProperty('--n', n);
   board.innerHTML = '';
@@ -178,6 +243,10 @@ function newGame() {
   $('time').textContent = 0;
   $('best').textContent = formatRecord(loadBest());
   render();
+  // 새 판이 깔리는 효과
+  for (let i = 0; i < cells.length; i++) if (cells[i]) animate(tiles[cells[i]].firstChild,
+    [{ opacity: 0, scale: .3 }, { opacity: 1, scale: 1 }],
+    { duration: 250, delay: i * 18, easing: 'ease-out', fill: 'backwards' });
 }
 
 function render() {
@@ -195,26 +264,38 @@ function slide(index) {
   let blank = cells.indexOf(0);
   const sameRow = Math.floor(index / n) === Math.floor(blank / n);
   const sameCol = index % n === blank % n;
-  if (index === blank || !(sameRow || sameCol)) return;
+  if (index === blank) return;
+  if (!(sameRow || sameCol)) {
+    sounds.blocked();
+    shake(tiles[cells[index]]);
+    return;
+  }
 
   if (!startedAt) {
     startedAt = Date.now();
     timer = setInterval(() => $('time').textContent = elapsed(), 250);
   }
   const step = (sameRow ? 1 : n) * Math.sign(index - blank);
+  const arrived = []; // 이번 이동으로 제자리에 온 타일
   while (blank !== index) {
     cells[blank] = cells[blank + step];
+    if (cells[blank] === blank + 1) arrived.push(cells[blank]);
     cells[blank + step] = 0;
     blank += step;
     moves++;
   }
   render();
+  sounds.slide();
+  arrived.forEach(v => pop(tiles[v]));
   if (isSolved()) finish();
+  else if (arrived.length) sounds.home();
 }
 
 function finish() {
   solved = true;
-  if (board.classList.contains('picture')) board.classList.add('done');
+  // 마지막 타일이 미끄러져 들어간 뒤에 축하한다
+  doneTimer = setTimeout(() => { board.classList.add('done'); confetti(); }, 300);
+  sounds.win();
   clearInterval(timer);
   const record = { moves, time: elapsed() };
   $('time').textContent = record.time;
@@ -265,10 +346,16 @@ board.addEventListener('click', e => {
   if (tile && e.detail === 0) slide(cells.indexOf(Number(tile.dataset.value)));
 });
 
-$('restart').addEventListener('click', newGame);
+$('restart').addEventListener('click', () => { newGame(); sounds.shuffle(); });
 for (const id of ['size', 'picture'])
-  $(id).addEventListener('change', e => { e.target.blur(); newGame(); });
+  $(id).addEventListener('change', e => { e.target.blur(); newGame(); sounds.shuffle(); });
 $('numbers').addEventListener('change', e => { board.classList.toggle('numbers', e.target.checked); e.target.blur(); });
+try { $('sound').checked = localStorage.getItem('slide-sound') !== 'off'; } catch {}
+$('sound').addEventListener('change', e => {
+  try { localStorage.setItem('slide-sound', e.target.checked ? 'on' : 'off'); } catch {}
+  sounds.home();
+  e.target.blur();
+});
 newGame();
 </script>
 </body>
