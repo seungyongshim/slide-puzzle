@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>슬라이드 퍼즐</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #1e2130; color: #eef; font-family: system-ui, "Malgun Gothic", sans-serif;
+  }
+  h1 { margin: 0; font-size: 1.6rem; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  select, button {
+    font: inherit; padding: 6px 14px; border: 0; border-radius: 8px;
+    background: #3a4060; color: inherit; cursor: pointer;
+  }
+  button:hover, select:hover { background: #4a5278; }
+  .stats { font-variant-numeric: tabular-nums; }
+  #board {
+    position: relative; width: min(92vw, 70vh, 440px); aspect-ratio: 1;
+    background: #2b3048; border-radius: 12px; touch-action: none; user-select: none;
+    container-type: inline-size;
+  }
+  .tile {
+    position: absolute; top: 0; left: 0; padding: 4px; border: 0; background: none;
+    width: calc(100% / var(--n)); height: calc(100% / var(--n));
+    transition: transform .12s ease;
+  }
+  .tile:hover { background: none; }
+  .tile span {
+    display: grid; place-items: center; width: 100%; height: 100%;
+    border-radius: 10px; background: #5b7cfa; color: #fff; font-weight: 700;
+    font-size: calc(40cqw / var(--n));
+  }
+  .tile.home span { background: #2fa37c; }
+  #message { min-height: 1.5em; font-weight: 700; color: #ffd166; text-align: center; }
+  .hint { font-size: .85rem; opacity: .65; text-align: center; }
+</style>
+</head>
+<body>
+  <h1>슬라이드 퍼즐</h1>
+  <div class="bar">
+    <select id="size" aria-label="판 크기">
+      <option value="3">3 × 3</option>
+      <option value="4" selected>4 × 4</option>
+      <option value="5">5 × 5</option>
+    </select>
+    <button id="restart">새 게임</button>
+  </div>
+  <div class="bar stats">
+    <span>이동 <b id="moves">0</b></span>
+    <span>시간 <b id="time">0</b>초</span>
+    <span>최고 기록 <b id="best">-</b></span>
+  </div>
+  <div id="board"></div>
+  <div id="message" aria-live="polite"></div>
+  <div class="hint">타일을 클릭/터치하거나, 방향키 또는 스와이프로 움직이세요.</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const board = $('board');
+let n, cells, tiles, moves, startedAt, timer, solved;
+
+// cells[위치] = 타일 번호, 0은 빈칸
+function isSolvable(a) {
+  const nums = a.filter(v => v);
+  let inversions = 0;
+  for (let i = 0; i < nums.length; i++)
+    for (let j = i + 1; j < nums.length; j++)
+      if (nums[i] > nums[j]) inversions++;
+  if (n % 2) return inversions % 2 === 0;
+  const blankRowFromBottom = n - Math.floor(a.indexOf(0) / n);
+  return (inversions + blankRowFromBottom) % 2 === 1;
+}
+
+const isSolved = () => cells.every((v, i) => v === (i + 1) % (n * n));
+
+function shuffle() {
+  do {
+    for (let i = cells.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cells[i], cells[j]] = [cells[j], cells[i]];
+    }
+  } while (!isSolvable(cells) || isSolved());
+}
+
+// 기록 저장이 막힌 브라우저에서도 게임은 동작해야 한다
+function loadBest() {
+  try { return JSON.parse(localStorage.getItem('slide-best-' + n)); } catch { return null; }
+}
+function saveBest(record) {
+  try { localStorage.setItem('slide-best-' + n, JSON.stringify(record)); } catch {}
+}
+const formatRecord = r => r ? `${r.moves}회 / ${r.time}초` : '-';
+const elapsed = () => startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+
+function newGame() {
+  n = Number($('size').value);
+  cells = Array.from({ length: n * n }, (_, i) => (i + 1) % (n * n));
+  shuffle();
+  clearInterval(timer);
+  moves = 0; startedAt = 0; solved = false;
+  board.style.setProperty('--n', n);
+  board.innerHTML = '';
+  tiles = [];
+  for (let v = 1; v < n * n; v++) {
+    const tile = document.createElement('button');
+    tile.className = 'tile';
+    tile.innerHTML = `<span>${v}</span>`;
+    tile.dataset.value = v;
+    board.appendChild(tile);
+    tiles[v] = tile;
+  }
+  $('message').textContent = '';
+  $('time').textContent = 0;
+  $('best').textContent = formatRecord(loadBest());
+  render();
+}
+
+function render() {
+  cells.forEach((v, i) => {
+    if (!v) return;
+    tiles[v].style.transform = `translate(${(i % n) * 100}%, ${Math.floor(i / n) * 100}%)`;
+    tiles[v].classList.toggle('home', v === i + 1);
+  });
+  $('moves').textContent = moves;
+}
+
+// 빈칸과 같은 줄에 있는 타일을 누르면 그 사이의 타일이 한꺼번에 밀린다
+function slide(index) {
+  if (solved) return;
+  let blank = cells.indexOf(0);
+  const sameRow = Math.floor(index / n) === Math.floor(blank / n);
+  const sameCol = index % n === blank % n;
+  if (index === blank || !(sameRow || sameCol)) return;
+
+  if (!startedAt) {
+    startedAt = Date.now();
+    timer = setInterval(() => $('time').textContent = elapsed(), 250);
+  }
+  const step = (sameRow ? 1 : n) * Math.sign(index - blank);
+  while (blank !== index) {
+    cells[blank] = cells[blank + step];
+    cells[blank + step] = 0;
+    blank += step;
+    moves++;
+  }
+  render();
+  if (isSolved()) finish();
+}
+
+function finish() {
+  solved = true;
+  clearInterval(timer);
+  const record = { moves, time: elapsed() };
+  $('time').textContent = record.time;
+  const best = loadBest();
+  const isBest = !best || record.moves < best.moves ||
+    (record.moves === best.moves && record.time < best.time);
+  if (isBest) saveBest(record);
+  $('best').textContent = formatRecord(isBest ? record : best);
+  $('message').textContent = `완성! ${formatRecord(record)}${isBest ? ' (최고 기록)' : ''}`;
+}
+
+// 방향은 타일이 움직이는 방향: 왼쪽 = 빈칸 오른쪽의 타일이 왼쪽으로
+function move(direction) {
+  const blank = cells.indexOf(0);
+  const row = Math.floor(blank / n), col = blank % n;
+  if (direction === 'left' && col < n - 1) slide(blank + 1);
+  if (direction === 'right' && col > 0) slide(blank - 1);
+  if (direction === 'up' && row < n - 1) slide(blank + n);
+  if (direction === 'down' && row > 0) slide(blank - n);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target === $('size') || !e.key.startsWith('Arrow')) return;
+  e.preventDefault();
+  move(e.key.slice(5).toLowerCase());
+});
+
+let pointer = null;
+board.addEventListener('pointerdown', e => {
+  const tile = e.target.closest('.tile');
+  pointer = { x: e.clientX, y: e.clientY, value: tile && Number(tile.dataset.value) };
+  board.setPointerCapture(e.pointerId);
+});
+board.addEventListener('pointerup', e => {
+  if (!pointer) return;
+  const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) {
+    move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  } else if (pointer.value) {
+    slide(cells.indexOf(pointer.value));
+  }
+  pointer = null;
+});
+board.addEventListener('pointercancel', () => pointer = null);
+// 키보드(Tab + Enter/Space)로 타일을 누른 경우
+board.addEventListener('click', e => {
+  const tile = e.target.closest('.tile');
+  if (tile && e.detail === 0) slide(cells.indexOf(Number(tile.dataset.value)));
+});
+
+$('restart').addEventListener('click', newGame);
+$('size').addEventListener('change', e => { e.target.blur(); newGame(); });
+newGame();
+</script>
+</body>
+</html>
